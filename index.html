@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="xQc yelling at his AI swarm, cut into one story. Unofficial fan page.">
+<title>Swarm It: xQc vs his AI agents</title>
+<style>
+  :root { --bg: #0b0c0a; --fg: #f1f2ec; --dim: #a0a396; --line: #2b2d27; --hot: #c8f04b; }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: #000; color: var(--fg); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  button:hover { border-color: var(--hot); }
+  :focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+  a { color: inherit; }
+
+  #stage { flex: 1; min-height: 0; display: flex; }
+  #screen { flex: 1; min-width: 0; min-height: 0; }
+  #screen iframe, #player { width: 100%; height: 100%; border: 0; display: block; }
+  /* While muted, clicks on the video reach the page so any click turns the sound on. */
+  body.muted { cursor: pointer; }
+  body.muted #screen iframe { pointer-events: none; }
+
+  #list { width: min(380px, 100%); overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line); padding: 8px; }
+  #list button { display: block; width: 100%; text-align: left; border-color: transparent; padding: 10px 12px; }
+  #list button:hover { background: #191b16; }
+  #list button[aria-current] { border-color: var(--hot); }
+  #list button span { display: block; color: var(--dim); font-size: .8125rem; }
+  #list p { color: var(--dim); font-size: .8125rem; padding: 12px; }
+
+  #bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--bg); border-top: 1px solid var(--line); }
+  #now { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #now span { color: var(--dim); margin-right: 8px; font-variant-numeric: tabular-nums; }
+  #sound { background: var(--hot); border-color: var(--hot); color: #14170a; font-weight: 600; }
+  @media (max-width: 640px) {
+    #bar { flex-wrap: wrap; }
+    #now, #sound { flex-basis: 100%; }
+    #bar button { flex: 1 0 auto; padding: 8px 4px; }
+    #stage { flex-direction: column; }
+    #list { width: 100%; max-height: 50%; border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="screen"><div id="player"></div></div>
+  <nav id="list" aria-label="Queue" hidden></nav>
+</main>
+<div id="bar">
+  <div id="now" aria-live="polite">Loading</div>
+  <button id="sound" hidden>Click anywhere for sound</button>
+  <button id="prev">Back</button>
+  <button id="next">Next</button>
+  <button id="toggle" aria-expanded="false" aria-controls="list">Queue</button>
+  <button id="swap">Fan clips</button>
+  <button id="full">Fullscreen</button>
+</div>
+
+<script src="videos.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let name = 'story', queue = QUEUES.story, index = 0;
+let player, ready = false, failures = 0, loaded = '', armed = false;
+
+const length = v => v.end ? v.end - v.start : v.seconds;
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function play(i) {
+  index = (i + queue.length) % queue.length;
+  const video = queue[index];
+  const count = document.createElement('span');
+  count.textContent = `${index + 1}/${queue.length}`;
+  $('now').replaceChildren(count, video.title);
+  $('list').querySelectorAll('button').forEach((b, n) => n === index ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
+  if (!ready) return;
+  armed = false;
+  // Cuts from the same video just jump, so there is no reload between them.
+  if (video.id === loaded && video.end) { player.seekTo(video.start, true); player.playVideo(); }
+  else player.loadVideoById({ videoId: video.id, startSeconds: video.start || 0 });
+  loaded = video.id;
+}
+
+function openQueue(which) {
+  name = which;
+  queue = QUEUES[which];
+  failures = 0;
+  $('swap').textContent = which === 'story' ? 'Fan clips' : 'Story';
+  const note = document.createElement('p');
+  note.innerHTML = 'Strong language. Unofficial fan page. Videos stream from YouTube and belong to their creators. Watch xQc live on <a href="https://www.twitch.tv/xqc">Twitch</a> or <a href="https://kick.com/xqc">Kick</a>.';
+  $('list').replaceChildren(...queue.map((v, i) => {
+    const b = document.createElement('button'), meta = document.createElement('span');
+    meta.textContent = `${v.chapter}, ${clock(length(v))}`;
+    b.append(v.title, meta);
+    b.onclick = () => { failures = 0; play(i); };
+    return b;
+  }), note);
+  play(0);
+}
+
+// Browsers may refuse sound until the visitor clicks or presses a key.
+// When that happens, play muted and switch the sound on at the first touch.
+function playMuted() {
+  if (document.body.classList.contains('muted')) return;
+  document.body.classList.add('muted');
+  $('sound').hidden = false;
+  player.mute();
+  player.playVideo();
+}
+function soundOn() {
+  if (!ready || !document.body.classList.contains('muted')) return;
+  document.body.classList.remove('muted');
+  $('sound').hidden = true;
+  player.unMute();
+  player.setVolume(100);
+  player.playVideo();
+}
+document.addEventListener('click', soundOn);
+document.addEventListener('keydown', soundOn);
+
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('player', {
+    playerVars: { autoplay: 1, controls: 0, disablekb: 1, playsinline: 1, rel: 0, fs: 0, iv_load_policy: 3 },
+    events: {
+      onReady: () => {
+        ready = true;
+        player.unMute();
+        player.setVolume(100);
+        play(index);
+        setTimeout(() => {
+          const s = player.getPlayerState();
+          if (s !== YT.PlayerState.PLAYING && s !== YT.PlayerState.BUFFERING) playMuted();
+        }, 2500);
+      },
+      onAutoplayBlocked: playMuted,
+      onStateChange: e => {
+        if (e.data === YT.PlayerState.PLAYING) failures = 0;
+        if (e.data === YT.PlayerState.ENDED && armed) play(index + 1);
+      },
+      // Removed or blocked video: skip it, but stop once the whole queue has failed.
+      onError: () => {
+        loaded = '';
+        if (++failures < queue.length) play(index + 1);
+        else $('now').textContent = 'None of these videos will play right now.';
+      }
+    }
+  });
+}
+setTimeout(() => { if (!ready) $('now').textContent = 'YouTube did not load. Check your ad blocker, then reload.'; }, 12000);
+
+// Moves on when a cut reaches its end. It arms only once the player is inside the cut,
+// because the old position is still reported for a moment after a jump.
+setInterval(() => {
+  if (!ready || player.getPlayerState() !== YT.PlayerState.PLAYING) return;
+  const { start = 0, end = Infinity } = queue[index], t = player.getCurrentTime();
+  if (t >= start - 2 && t < end) armed = true;
+  else if (armed && t >= end) play(index + 1);
+}, 100);
+
+$('prev').onclick = () => play(index - 1);
+$('next').onclick = () => play(index + 1);
+$('swap').onclick = () => openQueue(name === 'story' ? 'clips' : 'story');
+$('toggle').onclick = () => {
+  $('list').hidden = !$('list').hidden;
+  $('toggle').setAttribute('aria-expanded', String(!$('list').hidden));
+};
+// Not available on iPhone; the page still fills the window there.
+if (!document.fullscreenEnabled) $('full').hidden = true;
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+
+openQueue('story');
+</script>
+<script src="https://www.youtube.com/iframe_api" async></script>
+</body>
+</html>
